@@ -97,6 +97,21 @@ function textoConceptoCelda(concepto: string): string {
   return c;
 }
 
+/** Ancho de cada columna de la tabla, en % de la hoja (suman 100). */
+const ANCHO_COL = { no: 5, concepto: 13, factura: 15, nit: 11.5, ciudad: 11.5, centro: 12, categoria: 10.5, fecha: 10, valor: 11.5 };
+const ANCHO_UTIL_PT = 595.28 - 60; // A4 menos el margen de la página (30 + 30)
+
+/**
+ * Tamaño de letra de una celda para que su palabra más larga quepa en la columna: los números de
+ * factura pueden tener 18 dígitos o más y, sin ajuste, se montan sobre la columna de al lado.
+ */
+function fuenteCelda(texto: string, pctColumna: number): number {
+  const palabra = Math.max(1, ...String(texto ?? "").split(/\s+/).map((w) => w.length));
+  const caben = (pctColumna * ANCHO_UTIL_PT) / 100 / 4.6 - 1.5; // caracteres a 8 pt, menos el relleno de la celda
+  if (palabra <= caben) return 8;
+  return Math.max(5.5, Math.floor(((8 * caben) / palabra) * 2) / 2);
+}
+
 const styles = StyleSheet.create({
   page: { fontFamily: "Roboto", fontSize: 9, padding: 30, color: "#1a1a1a" },
   title: { fontSize: 14, fontWeight: 700, textAlign: "center", marginBottom: 12 },
@@ -127,15 +142,15 @@ const styles = StyleSheet.create({
   td: { paddingVertical: 4, paddingHorizontal: 3, fontSize: 8, borderRightWidth: 0.5, borderRightColor: "#cccccc" },
   // Nueve columnas: los anchos dejan que cada palabra (p. ej. «Activaciones», «Electronica») quepa
   // entera, para que el PDF no la parta con guiones.
-  wNo: { width: "5%" },
-  wConcepto: { width: "15%" },
-  wFactura: { width: "10%" },
-  wNit: { width: "12%" },
-  wCiudad: { width: "12%" },
-  wCentro: { width: "13%" },
-  wCategoria: { width: "11%" },
-  wFecha: { width: "10%" },
-  wValor: { width: "12%" },
+  wNo: { width: `${ANCHO_COL.no}%` },
+  wConcepto: { width: `${ANCHO_COL.concepto}%` },
+  wFactura: { width: `${ANCHO_COL.factura}%` },
+  wNit: { width: `${ANCHO_COL.nit}%` },
+  wCiudad: { width: `${ANCHO_COL.ciudad}%` },
+  wCentro: { width: `${ANCHO_COL.centro}%` },
+  wCategoria: { width: `${ANCHO_COL.categoria}%` },
+  wFecha: { width: `${ANCHO_COL.fecha}%` },
+  wValor: { width: `${ANCHO_COL.valor}%` },
   tdLast: { borderRightWidth: 0 },
   totalRow: { flexDirection: "row", justifyContent: "flex-end", padding: 4, fontWeight: 700, fontSize: 9 },
   legalNote: { fontSize: 7, color: "#555", marginTop: 8, marginBottom: 12 },
@@ -240,19 +255,27 @@ export function LegalizacionPdf({
           <Text style={[styles.td, styles.wValor, styles.tdLast]}>VALOR</Text>
         </View>
 
-        {facturas.map((f, i) => (
-          <View key={f.id || `r-${i}`} style={styles.tableRow}>
-            <Text style={[styles.td, styles.wNo]}>{i + 1}</Text>
-            <Text style={[styles.td, styles.wConcepto]}>{textoConceptoCelda(f.concepto)}</Text>
-            <Text style={[styles.td, styles.wFactura]}>{f.nit?.trim() ? f.nit : "--"}</Text>
-            <Text style={[styles.td, styles.wNit]}>{f.nitProveedor?.trim() ? f.nitProveedor : "--"}</Text>
-            <Text style={[styles.td, styles.wCiudad]}>{f.ciudad?.trim() ? f.ciudad : "--"}</Text>
-            <Text style={[styles.td, styles.wCentro]}>{textoCentroCostosPdf(f.area || "--")}</Text>
-            <Text style={[styles.td, styles.wCategoria]}>{f.tipoFactura || "--"}</Text>
-            <Text style={[styles.td, styles.wFecha]}>{f.fecha || "--"}</Text>
-            <Text style={[styles.td, styles.wValor, styles.tdLast]}>{formatCOPpdf(valorNum(f.valor))}</Text>
-          </View>
-        ))}
+        {facturas.map((f, i) => {
+          const concepto = textoConceptoCelda(f.concepto);
+          const factura = f.nit?.trim() ? f.nit : "--";
+          const nitEmpresa = f.nitProveedor?.trim() ? f.nitProveedor : "--";
+          const ciudad = f.ciudad?.trim() ? f.ciudad : "--";
+          const centro = textoCentroCostosPdf(f.area || "--");
+          const categoria = f.tipoFactura || "--";
+          return (
+            <View key={f.id || `r-${i}`} style={styles.tableRow}>
+              <Text style={[styles.td, styles.wNo]}>{i + 1}</Text>
+              <Text style={[styles.td, styles.wConcepto, { fontSize: fuenteCelda(concepto, ANCHO_COL.concepto) }]}>{concepto}</Text>
+              <Text style={[styles.td, styles.wFactura, { fontSize: fuenteCelda(factura, ANCHO_COL.factura) }]}>{factura}</Text>
+              <Text style={[styles.td, styles.wNit, { fontSize: fuenteCelda(nitEmpresa, ANCHO_COL.nit) }]}>{nitEmpresa}</Text>
+              <Text style={[styles.td, styles.wCiudad, { fontSize: fuenteCelda(ciudad, ANCHO_COL.ciudad) }]}>{ciudad}</Text>
+              <Text style={[styles.td, styles.wCentro, { fontSize: fuenteCelda(centro, ANCHO_COL.centro) }]}>{centro}</Text>
+              <Text style={[styles.td, styles.wCategoria, { fontSize: fuenteCelda(categoria, ANCHO_COL.categoria) }]}>{categoria}</Text>
+              <Text style={[styles.td, styles.wFecha]}>{f.fecha || "--"}</Text>
+              <Text style={[styles.td, styles.wValor, styles.tdLast]}>{formatCOPpdf(valorNum(f.valor))}</Text>
+            </View>
+          );
+        })}
 
         <View style={styles.totalRow}>
           <Text>
