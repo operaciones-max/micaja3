@@ -17,6 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { limiteAprobacionZona } from "@/lib/coordinador-zona";
 import { formatCOP, parseCOPString } from "@/lib/format";
 import { parseFacturasPdfFromReporteCell } from "@/lib/legalizacion-factura-pdf-map";
+import { enriquecerNitYCiudad } from "@/lib/legalizacion-pdf-client";
 import { getCellCaseInsensitive } from "@/lib/sheet-cell";
 
 type LegRow = Record<string, unknown>;
@@ -92,7 +93,7 @@ export function LegalizacionesCoordinadorClient() {
     const fromCell = parseFacturasPdfFromReporteCell(facturasCell);
     if (fromCell?.length && typeof fromCell[0] === "object") {
       try {
-        const facturasPdf = fromCell as FacturaPdf[];
+        const facturasPdf = await enriquecerNitYCiudad(fromCell as FacturaPdf[]);
         const sector = String(getCellCaseInsensitive(row, "Sector") || "");
         const lim = limiteAprobacionZona(sector);
         const coordNombre = String(getCellCaseInsensitive(row, "Coordinador") || "");

@@ -109,7 +109,43 @@ export function facturasDelReporteLocal(rep: ReporteRow, facturasLocales: Factur
     .map((f) => facturaRowToFacturaPdfForLegalizacion(f, { area: "—" }));
 }
 
+/**
+ * Los reportes guardados antes de que el PDF mostrara NIT y ciudad no traen esos datos: se completan
+ * desde la factura original (la lista local si la hay; si no, se consulta por id).
+ */
+export async function enriquecerNitYCiudad(facturas: FacturaPdf[], facturasLocales: FacturaRow[] = []): Promise<FacturaPdf[]> {
+  const porId = new Map(
+    facturasLocales.map((f) => [String(getCellCaseInsensitive(f, "ID_Factura", "ID") || ""), f] as const)
+  );
+  return Promise.all(
+    facturas.map(async (f) => {
+      if (f.nitProveedor?.trim() && f.ciudad?.trim()) return f;
+      const id = String(f.id || "").trim();
+      if (!id) return f;
+      let fila: FacturaRow | undefined = porId.get(id);
+      if (!fila) {
+        try {
+          const res = await fetch(`/api/facturas/${encodeURIComponent(id)}`);
+          if (res.ok) fila = ((await res.json()) as { data?: FacturaRow }).data;
+        } catch {
+          /* se deja como estaba */
+        }
+      }
+      if (!fila) return f;
+      return {
+        ...f,
+        nitProveedor: f.nitProveedor?.trim() || String(getCellCaseInsensitive(fila, "NIT", "Nit_Factura") || "").trim() || undefined,
+        ciudad: f.ciudad?.trim() || String(getCellCaseInsensitive(fila, "Ciudad") || "").trim() || undefined,
+      };
+    })
+  );
+}
+
 async function facturasPdfDelReporte(activo: ReporteRow, facturasLocales: FacturaRow[]): Promise<FacturaPdf[]> {
+  return enriquecerNitYCiudad(await facturasPdfSinCompletar(activo, facturasLocales), facturasLocales);
+}
+
+async function facturasPdfSinCompletar(activo: ReporteRow, facturasLocales: FacturaRow[]): Promise<FacturaPdf[]> {
   const rawFacturas = String(activo.Facturas_IDs || activo.FacturasIds || "[]").trim();
   try {
     const parsedUnknown = parseFacturasJsonFromSheetCell(rawFacturas || "[]");

@@ -57,6 +57,8 @@ export function facturaRowToFacturaPdfForLegalizacion(
     fecha: String(getCellCaseInsensitive(f, "Fecha_Factura", "Fecha") || ""),
     proveedor: String(getCellCaseInsensitive(f, "Razon_Social", "Proveedor") || ""),
     nit: numFacturaLegacy,
+    nitProveedor: String(getCellCaseInsensitive(f, "NIT", "Nit_Factura", "nitProveedor") || "").trim() || undefined,
+    ciudad: String(getCellCaseInsensitive(f, "Ciudad", "ciudad") || "").trim() || undefined,
     concepto: conceptoLimpio,
     valor: parseMonto(valorCell),
     tipoFactura: String(getCellCaseInsensitive(f, "Tipo_Factura", "TipoFactura") || ""),
