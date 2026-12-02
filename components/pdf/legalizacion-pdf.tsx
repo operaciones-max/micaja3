@@ -31,11 +31,20 @@ Font.register({
   ],
 });
 
+// Sin guiones: con las nueve columnas react-pdf partía palabras («Activa-ciones», «FAC-TURA») en lugar
+// de pasarlas a la línea siguiente. Las palabras solo se separan en los espacios.
+Font.registerHyphenationCallback((palabra) => [palabra]);
+
 export type FacturaPdf = {
   id: string;
   fecha: string;
   proveedor: string;
+  /** Número de factura (el nombre se conserva por compatibilidad con los reportes ya guardados). */
   nit: string;
+  /** NIT de la empresa que emitió la factura. */
+  nitProveedor?: string;
+  /** Ciudad de la factura. */
+  ciudad?: string;
   concepto: string;
   valor: string | number;
   tipoFactura: string;
@@ -115,14 +124,18 @@ const styles = StyleSheet.create({
   value: { flex: 1, fontSize: 8 },
   tableHeader: { flexDirection: "row", backgroundColor: "#1a1a2e", color: "#ffffff", fontWeight: 700, fontSize: 8 },
   tableRow: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: "#cccccc" },
-  td: { padding: 4, fontSize: 8, borderRightWidth: 0.5, borderRightColor: "#cccccc" },
+  td: { paddingVertical: 4, paddingHorizontal: 3, fontSize: 8, borderRightWidth: 0.5, borderRightColor: "#cccccc" },
+  // Nueve columnas: los anchos dejan que cada palabra (p. ej. «Activaciones», «Electronica») quepa
+  // entera, para que el PDF no la parta con guiones.
   wNo: { width: "5%" },
-  wConcepto: { width: "22%" },
-  wFactura: { width: "14%" },
-  wCentro: { width: "15%" },
-  wCategoria: { width: "14%" },
-  wFecha: { width: "12%" },
-  wValor: { width: "18%" },
+  wConcepto: { width: "15%" },
+  wFactura: { width: "10%" },
+  wNit: { width: "12%" },
+  wCiudad: { width: "12%" },
+  wCentro: { width: "13%" },
+  wCategoria: { width: "11%" },
+  wFecha: { width: "10%" },
+  wValor: { width: "12%" },
   tdLast: { borderRightWidth: 0 },
   totalRow: { flexDirection: "row", justifyContent: "flex-end", padding: 4, fontWeight: 700, fontSize: 9 },
   legalNote: { fontSize: 7, color: "#555", marginTop: 8, marginBottom: 12 },
@@ -219,6 +232,8 @@ export function LegalizacionPdf({
           <Text style={[styles.td, styles.wNo]}>No.</Text>
           <Text style={[styles.td, styles.wConcepto]}>CONCEPTO</Text>
           <Text style={[styles.td, styles.wFactura]}>No. FACTURA</Text>
+          <Text style={[styles.td, styles.wNit]}>NIT</Text>
+          <Text style={[styles.td, styles.wCiudad]}>CIUDAD</Text>
           <Text style={[styles.td, styles.wCentro]}>CENTRO COSTOS</Text>
           <Text style={[styles.td, styles.wCategoria]}>CATEGORIA</Text>
           <Text style={[styles.td, styles.wFecha]}>FECHA</Text>
@@ -230,6 +245,8 @@ export function LegalizacionPdf({
             <Text style={[styles.td, styles.wNo]}>{i + 1}</Text>
             <Text style={[styles.td, styles.wConcepto]}>{textoConceptoCelda(f.concepto)}</Text>
             <Text style={[styles.td, styles.wFactura]}>{f.nit?.trim() ? f.nit : "--"}</Text>
+            <Text style={[styles.td, styles.wNit]}>{f.nitProveedor?.trim() ? f.nitProveedor : "--"}</Text>
+            <Text style={[styles.td, styles.wCiudad]}>{f.ciudad?.trim() ? f.ciudad : "--"}</Text>
             <Text style={[styles.td, styles.wCentro]}>{textoCentroCostosPdf(f.area || "--")}</Text>
             <Text style={[styles.td, styles.wCategoria]}>{f.tipoFactura || "--"}</Text>
             <Text style={[styles.td, styles.wFecha]}>{f.fecha || "--"}</Text>
