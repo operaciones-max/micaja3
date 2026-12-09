@@ -24,6 +24,7 @@ import { BiaConfirm } from "@/components/ui/bia-confirm";
 import { ZONA_TODAS, etiquetaZona, limiteAprobacionZona } from "@/lib/coordinador-zona";
 import { formatCOP, formatDateDDMMYYYY, parseCOPString } from "@/lib/format";
 import { facturaRowToFacturaPdfForLegalizacion } from "@/lib/legalizacion-factura-pdf-map";
+import { generarPdfLegalizacion, subirPdfLegalizacion } from "@/lib/legalizacion-pdf-client";
 import { getCellCaseInsensitive } from "@/lib/sheet-cell";
 import { cn } from "@/lib/utils";
 import { AuditorFacturasPanel, type PanelFactura } from "@/components/shared/auditor-facturas-panel";
@@ -69,6 +70,9 @@ export function ReporteCoordinadorClient() {
   const [resumenIA, setResumenIA] = useState("");
   const [cargandoResumen, setCargandoResumen] = useState(false);
   const [fxReporte, setFxReporte] = useState<ReporteRow | null>(null);
+  const [generandoPdfId, setGenerandoPdfId] = useState<string | null>(null);
+  const [errPdf, setErrPdf] = useState("");
+  const [etapaEnvio, setEtapaEnvio] = useState("");
 
   const cargarReportes = useCallback(async () => {
     setRepLoading(true);
@@ -203,6 +207,42 @@ export function ReporteCoordinadorClient() {
         facturaRowToFacturaPdfForLegalizacion(f, { area: userArea })
       );
 
+      // El PDF se genera ahora, con la firma de la coordinadora: no hay que esperar al administrador.
+      // Si falla, el reporte se envía igual y el PDF se puede generar después desde «Mis reportes».
+      let pdfUrl = "";
+      let pdfFallo = false;
+      let etapa = "preparando";
+      try {
+        const alSeguir = (e: string) => {
+          etapa = e;
+          setEtapaEnvio(e);
+        };
+        const blob = await generarPdfLegalizacion({
+          reporte: {
+            Sector: sectorPropio,
+            Coordinador: coordinador,
+            Firma_Coordinador: firmaDataUrl,
+            Facturas_IDs: JSON.stringify(facturasPdf),
+          },
+          limite: limiteAprobacionZona(sectorPropio),
+          firmaAdmin: "",
+          sectorPorDefecto: sectorPropio || "Bogota",
+          facturasLocales: selectedRows,
+          onEtapa: alSeguir,
+        });
+        pdfUrl = await subirPdfLegalizacion({
+          blob,
+          sector: sectorPropio,
+          responsable: coordinador,
+          onEtapa: alSeguir,
+        });
+      } catch (e) {
+        console.error(`[reporte] no se pudo generar el PDF (paso "${etapa}"):`, e);
+        pdfFallo = true;
+        pdfUrl = "";
+      }
+      setEtapaEnvio("guardando el reporte");
+
       const res = await fetch("/api/legalizaciones", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -213,7 +253,7 @@ export function ReporteCoordinadorClient() {
           facturasIds,
           facturasPdf,
           firmaCoordinador: firmaDataUrl,
-          pdfUrl: "",
+          pdfUrl,
         }),
       });
 
@@ -225,7 +265,9 @@ export function ReporteCoordinadorClient() {
 
       mostrarResultado({
         ok: true,
-        mensaje: "Tu reporte quedó pendiente de la firma del administrador. Cuando lo firme lo verás como «Firmado» en Mis reportes.",
+        mensaje: pdfFallo
+          ? "Tu reporte quedó guardado, pero no se pudo generar el PDF. Genéralo desde «Mis reportes» con el botón «Generar PDF»."
+          : "Tu reporte quedó guardado y el PDF ya está listo en «Mis reportes». Ya puedes enviarlo a Form Finance; la firma del administrador es opcional y, si la da, el PDF se regenera con las dos firmas.",
         facturas: selectedRows.length,
         total: totalSeleccionado,
       });
@@ -241,6 +283,55 @@ export function ReporteCoordinadorClient() {
     } finally {
       setProcesando(false);
       setYaEnviando(false);
+      setEtapaEnvio("");
+    }
+  }
+
+  /** Genera (o vuelve a generar) el PDF de un reporte que aún no tiene la firma del administrador. */
+  async function generarPdfReporte(r: ReporteRow) {
+    const id = reporteId(r);
+    if (!id || generandoPdfId) return;
+    setErrPdf("");
+    setGenerandoPdfId(id);
+    let etapa = "preparando";
+    try {
+      const sectorRep = String(r.Sector || sectorPropio);
+      const creado = new Date(String(r.Fecha_ISO || ""));
+      const blob = await generarPdfLegalizacion({
+        reporte: r,
+        limite: limiteAprobacionZona(sectorRep),
+        firmaAdmin: String(r.Firma_Admin || r.FirmaAdmin || ""),
+        sectorPorDefecto: sectorPropio || "Bogota",
+        facturasLocales: [],
+        fechaGeneracion: Number.isNaN(creado.getTime()) ? undefined : creado.toLocaleDateString("es-CO"),
+        onEtapa: (e) => {
+          etapa = e;
+        },
+      });
+      const url = await subirPdfLegalizacion({
+        blob,
+        sector: sectorRep === "Bogota" || sectorRep === "Costa Caribe" ? sectorRep : sectorPropio,
+        responsable: coordinador,
+        onEtapa: (e) => {
+          etapa = e;
+        },
+      });
+      etapa = "guardando el PDF";
+      const res = await fetch(`/api/legalizaciones/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ regenerarPdf: true, pdfUrl: url }),
+      });
+      if (!res.ok) {
+        const pj = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(pj.error || `HTTP ${res.status}`);
+      }
+      await cargarReportes();
+    } catch (e) {
+      console.error(`[reporte] error generando el PDF (paso "${etapa}"):`, e);
+      setErrPdf(`No se pudo generar el PDF (falló en "${etapa}"): ${e instanceof Error ? e.message : "sin detalle"}`);
+    } finally {
+      setGenerandoPdfId(null);
     }
   }
 
@@ -536,7 +627,11 @@ export function ReporteCoordinadorClient() {
                 onFirma={(b64) => void onFirmaLista(b64)}
                 onLimpiar={() => {}}
               />
-              {procesando ? <p className="text-sm text-bia-gray-light">Enviando reporte...</p> : null}
+              {procesando ? (
+                <p className="text-sm text-bia-gray-light">
+                  {etapaEnvio ? `Generando el PDF y enviando el reporte (${etapaEnvio})...` : "Enviando reporte..."}
+                </p>
+              ) : null}
             </DialogContent>
           </Dialog>
         </>
@@ -546,6 +641,7 @@ export function ReporteCoordinadorClient() {
             <CardTitle>Mis reportes — {coordinador}</CardTitle>
           </CardHeader>
           <CardContent className="overflow-x-auto">
+            {errPdf ? <p className="mb-3 text-sm text-danger">{errPdf}</p> : null}
             <Table>
               <TableHeader>
                 <TableRow>
@@ -568,6 +664,7 @@ export function ReporteCoordinadorClient() {
                     const id = reporteId(r);
                     const pdfUrl = String(r.PDF_URL || "").trim();
                     const est = String(r.Estado || "");
+                    const enviado = est.toLowerCase().includes("enviado fx");
                     return (
                       <TableRow key={`${id}-${i}`}>
                         <TableCell>{r.Fecha_Creacion || r.Fecha_ISO || "—"}</TableCell>
@@ -578,45 +675,44 @@ export function ReporteCoordinadorClient() {
                         <TableCell>{estadoReporteBadge(est)}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex flex-wrap justify-end gap-2">
-                            {est.toLowerCase().includes("firmado") || est.toLowerCase().includes("enviado fx") ? (
-                              <div className="flex flex-wrap justify-end gap-2">
-                                {pdfUrl ? (
-                                  <a
-                                    href={pdfUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center glass px-3 py-1.5 text-xs text-foreground hover:bg-muted"
-                                  >
-                                    ⬇ Descargar PDF
-                                  </a>
-                                ) : (
-                                  <span className="self-center text-xs text-muted-foreground">
-                                    Sin enlace Drive; el PDF se genera al enviar
-                                  </span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setFxReporte(r)}
-                                  disabled={!est.toLowerCase().includes("firmado") || est.toLowerCase().includes("enviado fx")}
-                                  title={
-                                    est.toLowerCase().includes("enviado fx")
-                                      ? "Este reporte ya fue enviado"
-                                      : !est.toLowerCase().includes("firmado")
-                                        ? "Solo disponible para reportes firmados"
-                                        : "Abrir Form Finance"
-                                  }
-                                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                                    est.toLowerCase().includes("enviado fx")
-                                      ? "cursor-default border border-foreground/20 bg-foreground/10 text-foreground"
-                                      : "bg-brand text-brand-foreground hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
-                                  }`}
-                                >
-                                  {est.toLowerCase().includes("enviado fx") ? "✓ Ya enviado" : "📧 Form Finance"}
-                                </button>
-                              </div>
+                            {pdfUrl ? (
+                              <a
+                                href={pdfUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center glass px-3 py-1.5 text-xs text-foreground hover:bg-muted"
+                              >
+                                ⬇ Descargar PDF
+                              </a>
                             ) : (
-                              <span className="text-xs text-warning">⏳ Pendiente firma del admin</span>
+                              <button
+                                type="button"
+                                onClick={() => void generarPdfReporte(r)}
+                                disabled={generandoPdfId !== null}
+                                title="Este reporte no tiene PDF guardado: se genera con tu firma"
+                                className="glass px-3 py-1.5 text-xs text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                              >
+                                {generandoPdfId === id ? "Generando…" : "📄 Generar PDF"}
+                              </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setFxReporte(r)}
+                              disabled={enviado}
+                              title={enviado ? "Este reporte ya fue enviado" : "Abrir Form Finance"}
+                              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                                enviado
+                                  ? "cursor-default border border-foreground/20 bg-foreground/10 text-foreground"
+                                  : "bg-brand text-brand-foreground hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
+                              }`}
+                            >
+                              {enviado ? "✓ Ya enviado" : "📧 Form Finance"}
+                            </button>
+                            {est.toLowerCase() === "pendiente admin" ? (
+                              <span className="self-center text-xs text-muted-foreground">
+                                Firma del admin opcional
+                              </span>
+                            ) : null}
                             {est.toLowerCase() === "pendiente admin" ? (
                               <Button
                                 type="button"

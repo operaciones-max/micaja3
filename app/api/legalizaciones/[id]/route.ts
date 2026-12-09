@@ -12,6 +12,7 @@ import {
   updateLegalizacionEstado,
 } from "@/lib/legalizaciones-supabase";
 import { appPublicBaseUrl, escHtml, notificarCoordinadoresZona } from "@/lib/notificaciones";
+import { esUrlPdfReporte } from "@/lib/storage-supabase";
 
 export async function PATCH(
   req: NextRequest,
@@ -54,36 +55,44 @@ export async function PATCH(
       return NextResponse.json({ ok: true });
     }
 
+    // Regenerar/guardar el PDF de un reporte. Solo cambia el archivo guardado.
+    // - Reporte ya firmado por el admin: solo el admin (el PDF lleva su firma).
+    // - Reporte sin firma del admin: su coordinador dueño o el admin.
+    if (body.regenerarPdf === true) {
+      if (rol !== "admin" && rol !== "coordinador") {
+        return NextResponse.json({ error: "Sin permiso" }, { status: 403 });
+      }
+      const nuevoPdf = String(body.pdfUrl || "").trim();
+      if (!esUrlPdfReporte(nuevoPdf)) {
+        return NextResponse.json({ error: "pdfUrl no válido" }, { status: 400 });
+      }
+      const actual = await findLegalizacionByReporteId(reportId);
+      if (!actual) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
+      const firmado = Boolean(String(actual.admin_signature ?? "").trim());
+      if (rol !== "admin") {
+        const mine = String(session.user.responsable || session.user.name || "").trim();
+        if (firmado) {
+          return NextResponse.json(
+            { error: "Solo el administrador puede regenerar un reporte ya firmado" },
+            { status: 403 }
+          );
+        }
+        if ((actual.coordinator ?? "").trim().toLowerCase() !== mine.toLowerCase()) {
+          return NextResponse.json(
+            { error: "No puedes actualizar reportes de otro coordinador" },
+            { status: 403 }
+          );
+        }
+      }
+      await actualizarPdfLegalizacion(reportId, nuevoPdf);
+      return NextResponse.json({ ok: true });
+    }
+
     if (rol !== "admin") {
       return NextResponse.json(
         { error: "Solo el administrador puede firmar el reporte" },
         { status: 403 }
       );
-    }
-
-    // Regenerar el PDF de un reporte ya firmado: solo cambia el archivo guardado
-    if (body.regenerarPdf === true) {
-      const nuevoPdf = String(body.pdfUrl || "").trim();
-      let esStorage = false;
-      try {
-        esStorage = new URL(nuevoPdf).pathname.includes("/storage/v1/object/public/");
-      } catch {
-        /* URL inválida */
-      }
-      if (!esStorage) {
-        return NextResponse.json({ error: "pdfUrl no válido" }, { status: 400 });
-      }
-      const actual = await findLegalizacionByReporteId(reportId);
-      if (!actual) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
-      const estadoActual = (actual.status ?? "").trim();
-      if (estadoActual !== "Firmado" && estadoActual !== "Enviado FX") {
-        return NextResponse.json(
-          { error: "Solo se puede regenerar el PDF de un reporte ya firmado" },
-          { status: 400 }
-        );
-      }
-      await actualizarPdfLegalizacion(reportId, nuevoPdf);
-      return NextResponse.json({ ok: true });
     }
 
     const firmaAdmin = String(body.firmaAdmin || "").trim().slice(0, 45000);

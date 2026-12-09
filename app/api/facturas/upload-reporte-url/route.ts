@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth-options";
 import { createSignedUploadUrlForPath, publicUrlForPath } from "@/lib/storage-supabase";
+import { puedeOperarZona } from "@/lib/coordinador-zona";
 
 const VALID_SECTORS = new Set(["Bogota", "Costa Caribe"]);
 
@@ -11,9 +12,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const rol = String(session.user.rol || "").toLowerCase();
-  if (rol !== "admin") {
+  if (rol !== "admin" && rol !== "coordinador") {
     return NextResponse.json(
-      { error: "Solo el administrador puede generar la URL de subida" },
+      { error: "Solo el administrador o un coordinador pueden generar la URL de subida" },
       { status: 403 }
     );
   }
@@ -24,7 +25,14 @@ export async function POST(req: NextRequest) {
       responsable?: unknown;
     };
     let sector = String(body.sector ?? "").trim();
-    const responsable = String(body.responsable ?? "").trim() || "admin";
+    // El coordinador solo sube el PDF de sus propios reportes y de su zona
+    const responsable =
+      rol === "coordinador"
+        ? String(session.user.responsable || session.user.name || "").trim() || "coordinador"
+        : String(body.responsable ?? "").trim() || "admin";
+    if (rol === "coordinador" && sector && !puedeOperarZona(session.user, sector)) {
+      return NextResponse.json({ error: "Sector fuera de tu zona" }, { status: 403 });
+    }
 
     const sessionSector = String(session.user.sector || "").trim();
     if (!VALID_SECTORS.has(sector)) {

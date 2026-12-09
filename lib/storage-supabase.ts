@@ -86,6 +86,19 @@ export function supabaseStorageHost(): string {
   return "";
 }
 
+/** ¿Es la URL pública de un PDF de reporte guardado en nuestro Storage (carpeta reportes/)? */
+export function esUrlPdfReporte(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const host = supabaseStorageHost();
+    if (host && u.hostname !== host) return false;
+    const p = u.pathname.toLowerCase();
+    return p.includes("/storage/v1/object/public/") && p.includes("/reportes/") && p.endsWith(".pdf");
+  } catch {
+    return false;
+  }
+}
+
 /** ¿La URL apunta a nuestro Storage? */
 export function isSupabaseStorageUrl(url: string): boolean {
   if (!url) return false;

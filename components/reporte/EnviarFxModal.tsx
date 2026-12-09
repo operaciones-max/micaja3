@@ -215,7 +215,7 @@ export default function EnviarFxModal({ reporte, open, onClose, onSuccess }: Env
           {/* Izquierda: el PDF firmado, a todo lo alto */}
           <section className="flex min-w-0 flex-col rounded-2xl border border-border bg-foreground/5 p-4">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              PDF del reporte (ya firmado)
+              PDF del reporte
             </p>
             {hayPdf ? (
               <>
@@ -357,7 +357,7 @@ export default function EnviarFxModal({ reporte, open, onClose, onSuccess }: Env
                 Pasos para enviar
               </p>
               <ol className="list-inside list-decimal space-y-1 text-xs text-muted-foreground marker:font-semibold marker:text-foreground">
-                <li>Descarga el PDF firmado</li>
+                <li>Descarga el PDF del reporte</li>
                 <li>Haz clic en Abrir Form Finance (campos de texto prellenados)</li>
                 <li>Adjunta el PDF descargado</li>
                 <li>Envía el formulario en Google Forms</li>
