@@ -10,6 +10,7 @@ import { generarResumenLegalizacionGemini } from "@/lib/gemini-resumen-legalizac
 import { responsablesEnZonaSheetSet } from "@/lib/usuarios-sheet";
 import { facturaRowToFacturaPdfForLegalizacion } from "@/lib/legalizacion-factura-pdf-map";
 import { loadFacturas } from "@/lib/facturas-supabase";
+import { esUrlPdfReporte } from "@/lib/storage-supabase";
 import {
   insertLegalizacion,
   legalizacionDbToApi,
@@ -75,6 +76,9 @@ export async function POST(req: NextRequest) {
     const facturasIds = Array.isArray(body.facturasIds) ? body.facturasIds.map(String) : [];
     const firmaCoordinador = String(body.firmaCoordinador || "").trim().slice(0, 45000);
     const pdfUrl = String(body.pdfUrl || "").trim();
+    if (pdfUrl && !esUrlPdfReporte(pdfUrl)) {
+      return NextResponse.json({ error: "pdfUrl no válido" }, { status: 400 });
+    }
     const totalStr = String(
       typeof body.total === "number" && Number.isFinite(body.total)
         ? Math.round(body.total)

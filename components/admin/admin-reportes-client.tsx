@@ -324,7 +324,7 @@ export function AdminReportesClient() {
                               ✍️ Revisar y firmar
                             </Button>
                           ) : null}
-                          {est === "Firmado" || est === "Enviado FX" ? (
+                          {(est === "Firmado" || est === "Enviado FX") && String(r.Firma_Admin || r.FirmaAdmin || "").trim() ? (
                             <Button
                               type="button"
                               size="sm"
