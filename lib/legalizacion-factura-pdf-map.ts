@@ -9,6 +9,18 @@ function esUrlValida(url: string): boolean {
   return u.startsWith("http://") || u.startsWith("https://") || u.startsWith("data:");
 }
 
+/**
+ * NIT de la empresa. Ojo: esta función también recibe facturas del reporte ya guardadas (`FacturaPdf`),
+ * donde `nit` es el NÚMERO de factura (nombre heredado) y el NIT real va en `nitProveedor`. Como
+ * `getCellCaseInsensitive` devuelve la primera clave que coincide, buscar «NIT» ahí daría el número de factura.
+ */
+function nitDelProveedor(f: FacturaLike): string {
+  if (Object.prototype.hasOwnProperty.call(f, "nitProveedor")) return String(f.nitProveedor ?? "").trim();
+  // FacturaPdf guardada antes de que existiera `nitProveedor`: se completa luego desde la factura original
+  if (Object.prototype.hasOwnProperty.call(f, "nit")) return String(getCellCaseInsensitive(f, "Nit_Factura") || "").trim();
+  return String(getCellCaseInsensitive(f, "NIT", "Nit_Factura") || "").trim();
+}
+
 /** Mapeo desde fila de Sheet / API hacia el payload del PDF (coordinador o admin). */
 export function facturaRowToFacturaPdfForLegalizacion(
   f: FacturaLike,
@@ -57,7 +69,7 @@ export function facturaRowToFacturaPdfForLegalizacion(
     fecha: String(getCellCaseInsensitive(f, "Fecha_Factura", "Fecha") || ""),
     proveedor: String(getCellCaseInsensitive(f, "Razon_Social", "Proveedor") || ""),
     nit: numFacturaLegacy,
-    nitProveedor: String(getCellCaseInsensitive(f, "NIT", "Nit_Factura", "nitProveedor") || "").trim() || undefined,
+    nitProveedor: nitDelProveedor(f) || undefined,
     ciudad: String(getCellCaseInsensitive(f, "Ciudad", "ciudad") || "").trim() || undefined,
     concepto: conceptoLimpio,
     valor: parseMonto(valorCell),
